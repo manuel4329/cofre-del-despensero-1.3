@@ -152,8 +152,23 @@ video{width:100%;border-radius:8px;border:2px solid var(--edge);background:#000}
   <!-- ============ RECETAS ============ -->
   <section id="v-recetas" hidden>
     <div class="card">
-      <h2>¿Qué puedo cocinar hoy?</h2>
-      <p class="d">Tus recetas guardadas, comparadas con lo que hay en el cofre</p>
+      <h2>El Cocinero Real</h2>
+      <p class="d">Te propone recetas con lo que hay en tu cofre, sin internet</p>
+      <div class="row">
+        <div><label for="f-meal">Comida</label><select id="f-meal"><option value="">Cualquiera</option><option>desayuno</option><option>almuerzo</option><option>merienda</option><option>cena</option><option>postre</option></select></div>
+        <div><label for="f-time">Tiempo</label><select id="f-time"><option value="">Sin apuro</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option></select></div>
+        <div><label for="f-por">Porciones</label><input id="f-por" type="number" min="1" max="20" value="2" inputmode="numeric"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:.8rem"><input type="checkbox" id="f-exp" checked style="width:auto"> Usar sí o sí lo que vence pronto</label>
+      <div class="acts"><button class="btn" id="rbtn">👨‍🍳 ¿Qué cocino hoy?</button></div>
+      <div id="chef"></div>
+      <div class="acts" style="margin-top:8px"><button class="btn alt" id="use">Descontar lo que usé</button></div>
+      <p id="rmsg" class="hint" role="status"></p>
+      <p class="hint"><button class="theme" id="claude" type="button">¿Quieres más ideas? Pedírselas a Claude (necesita internet)</button></p>
+    </div>
+    <div class="card">
+      <h2>Mis recetas</h2>
+      <p class="d">Las que guardaste, comparadas con lo que hay en el cofre</p>
       <div class="chips" id="rfilter">
         <button class="chip" data-f="all" aria-pressed="true">Todas</button>
         <button class="chip" data-f="si" aria-pressed="false">Puedo hacer ya</button>
@@ -161,19 +176,6 @@ video{width:100%;border-radius:8px;border:2px solid var(--edge);background:#000}
       </div>
       <div id="rlist"></div>
       <div class="acts"><button class="btn" id="radd">+ Guardar receta</button></div>
-    </div>
-    <div class="card">
-      <h2>El Cocinero Real</h2>
-      <p class="d">Pide ideas a Claude con lo que hay en tu cofre</p>
-      <div class="row">
-        <div><label for="f-meal">Comida</label><select id="f-meal"><option value="">Cualquiera</option><option>desayuno</option><option>almuerzo</option><option>merienda</option><option>cena</option><option>postre</option></select></div>
-        <div><label for="f-time">Tiempo</label><select id="f-time"><option value="">Sin apuro</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hora</option></select></div>
-        <div><label for="f-por">Porciones</label><input id="f-por" type="number" min="1" max="20" value="2" inputmode="numeric"></div>
-      </div>
-      <label style="display:flex;gap:8px;align-items:center;font-size:.8rem"><input type="checkbox" id="f-exp" checked style="width:auto"> Usar sí o sí lo que vence pronto</label>
-      <div class="acts"><button class="btn" id="rbtn">Pedir recetas en Claude</button></div>
-      <div class="acts" style="margin-top:8px"><button class="btn alt" id="use">Descontar lo que usé</button></div>
-      <p id="rmsg" class="hint" role="status"></p>
     </div>
   </section>
 
@@ -187,7 +189,7 @@ video{width:100%;border-radius:8px;border:2px solid var(--edge);background:#000}
     </div>
     <div class="card">
       <h2>Acerca de</h2>
-      <p class="d">Versión 1.3 · Tus datos se guardan solo en este dispositivo y la app funciona sin conexión.</p>
+      <p class="d">Versión 1.4 · Tus datos se guardan solo en este dispositivo y la app funciona sin conexión.</p>
     </div>
   </section>
 </main>
@@ -554,8 +556,8 @@ $("bought").onclick=()=>{
 const PANTRY=/^(sal|pimienta|agua|aceite)( |$)/;
 function check(r){
   const res=r.ings.map(g=>{
-    const it=items.find(i=>i.qty>0&&!(days(i)<0)&&same(i.name,g.name));
-    if(!it)return PANTRY.test(key(g.name))?{...g,ok:true}:{...g,ok:false,why:"no hay"};
+    const it=findStock(g.name);
+    if(!it)return alias(g.name).some(a=>PANTRY.test(key(a)))?{...g,ok:true}:{...g,ok:false,why:"no hay"};
     const need=conv(g.qty,g.unit,it.unit);
     if(need===null)return {...g,ok:true,it};
     return need<=it.qty+1e-9?{...g,ok:true,it,need}:{...g,ok:false,it,need,why:`hay ${fmt(it.qty)} ${it.unit}`};
@@ -617,12 +619,151 @@ function buildPrompt(){
   const extra=[meal&&`Que sean para ${meal}.`,time&&`Cada una debe estar lista en ${time} minutos o menos.`,`Calcula para ${por} porción${por>1?"es":""}.`,soon&&`Es obligatorio usar lo que vence en 3 días o menos.`].filter(Boolean).join(" ");
   return `Tengo estos ingredientes en casa:\n${list}\n\nSugiéreme 3 recetas coherentes y realmente cocinables con ellos: una sencilla y dos algo más elaboradas. ${extra} Prioriza lo que vence antes. Usa principalmente estos ingredientes, sin superar las cantidades; solo puedes asumir sal, pimienta, agua y aceite. Para cada receta usa exactamente este formato: NOMBRE (para N porciones), luego Ingredientes con cantidad (una línea por ingrediente, como «200 g queso»), luego Preparación paso a paso.`;
 }
-$("rbtn").onclick=async()=>{
+$("claude").onclick=async()=>{
   if(!usable().length){$("rmsg").textContent="El cofre está vacío. Añade ingredientes para recibir recetas.";return}
   const t=buildPrompt();
   window.open("https://claude.ai/new?q="+encodeURIComponent(t),"_blank");
   let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch(e){}
   $("rmsg").textContent=(ok?"Abrí Claude y copié tu inventario.":"Abrí Claude con tu inventario.")+" Si una receta te gusta, guárdala con «+ Guardar receta» pegando sus ingredientes.";
+};
+/* ---------- El Cocinero Real: recetario y motor sin internet ---------- */
+// [nombre, comidas, minutos, ingredientes para 2 porciones ("cant unidad Nombre|alias"), pasos]
+const BOOK=[
+["Tortilla de papas","almuerzo,cena",40,"500 g Papas|Papa;4 u Huevos;1 u Cebolla","Pelar las papas y cortarlas en láminas finas; cortar la cebolla en pluma.|Freír a fuego medio en bastante aceite hasta que estén tiernas, sin dorar.|Escurrir y mezclar con los huevos batidos y sal.|Cuajar en sartén con un hilo de aceite, dar vuelta con un plato y cocinar 2 o 3 minutos más."],
+["Omelette de queso","desayuno,cena",10,"4 u Huevos;80 g Queso","Batir los huevos con sal y pimienta.|Volcar en sartén caliente con un hilo de aceite.|Cuando empiece a cuajar, agregar el queso, doblar al medio y servir."],
+["Revuelto gramajo","almuerzo,cena",25,"300 g Papas|Papa;4 u Huevos;100 g Jamón|Jamon cocido;1 u Cebolla","Cortar las papas en bastones finos y freírlas hasta dorar.|Rehogar la cebolla en tiritas y sumar el jamón en tiras.|Agregar las papas y los huevos batidos, revolviendo a fuego bajo hasta que cuajen apenas."],
+["Fideos con manteca y queso","almuerzo,cena",15,"250 g Fideos|Pasta|Spaghetti|Tallarines|Mostacholes;30 g Manteca;60 g Queso","Hervir los fideos en agua con sal según el paquete.|Escurrir, mezclar con la manteca y cubrir con el queso rallado."],
+["Fideos con salsa de tomate","almuerzo,cena",25,"250 g Fideos|Pasta|Spaghetti|Tallarines|Mostacholes;400 g Tomate|Pure de tomate|Tomate triturado;1 u Cebolla;1 u Ajo","Picar cebolla y ajo y rehogarlos en aceite.|Agregar el tomate, salar y cocinar 15 minutos a fuego bajo.|Hervir los fideos, escurrir y mezclar con la salsa."],
+["Arroz con pollo","almuerzo,cena",45,"200 g Arroz;400 g Pollo|Pechuga|Muslo;1 u Cebolla;1 u Morrón|Pimiento;200 g Tomate|Pure de tomate","Dorar el pollo en trozos con aceite y retirarlo.|Rehogar cebolla y morrón picados, sumar el tomate.|Agregar el arroz, el pollo y el doble de agua caliente que de arroz.|Cocinar tapado 18 minutos y dejar reposar 5."],
+["Arroz primavera","almuerzo,cena",25,"200 g Arroz;2 u Huevos;1 u Zanahoria;100 g Arvejas|Choclo","Hervir el arroz y escurrirlo.|Hervir aparte los huevos 10 minutos y picarlos.|Rallar la zanahoria y mezclar todo con las arvejas o el choclo, aceite y sal."],
+["Milanesas de carne","almuerzo,cena",30,"400 g Carne|Nalga|Bife|Peceto|Cuadrada;2 u Huevos;100 g Pan rallado","Cortar la carne en bifes finos.|Pasarlos por huevo batido con sal y luego por pan rallado.|Freír u hornear hasta dorar de ambos lados."],
+["Pollo al horno con papas","almuerzo,cena",60,"600 g Pollo|Pechuga|Muslo;600 g Papas|Papa;1 u Cebolla","Cortar papas y cebolla en trozos y ponerlas en una fuente con aceite y sal.|Acomodar el pollo encima, salpimentar.|Hornear a 200 °C unos 50 minutos, dando vuelta a la mitad."],
+["Guiso de lentejas","almuerzo,cena",60,"250 g Lentejas;1 u Cebolla;1 u Zanahoria;1 u Papas|Papa;150 g Chorizo|Panceta|Carne","Remojar las lentejas si son secas.|Rehogar cebolla y zanahoria picadas, sumar el chorizo o la carne en trozos.|Agregar lentejas, papa en cubos y agua hasta cubrir.|Cocinar 40 minutos a fuego bajo, revolviendo de vez en cuando."],
+["Sopa de verduras","almuerzo,cena",40,"2 u Papas|Papa;2 u Zanahoria;1 u Cebolla;300 g Zapallo|Calabaza|Zapallito","Cortar todas las verduras en cubos chicos.|Cubrirlas con agua, salar y hervir 30 minutos.|Servir así o pisar para una crema."],
+["Puré de papas","almuerzo,cena",25,"600 g Papas|Papa;30 g Manteca;150 ml Leche","Hervir las papas peladas hasta que estén tiernas.|Pisar con la manteca y la leche caliente, salar y batir hasta que quede suave."],
+["Bife con ensalada","almuerzo,cena",20,"400 g Bife|Carne|Entraña|Vacío;1 u Lechuga;2 u Tomate","Sellar los bifes en plancha bien caliente 3 o 4 minutos por lado, salar al final.|Lavar y cortar la lechuga y el tomate, condimentar con aceite y sal."],
+["Ensalada completa","almuerzo,cena",15,"1 u Lechuga;2 u Tomate;1 u Zanahoria;2 u Huevos","Hervir los huevos 10 minutos.|Cortar la lechuga, el tomate y rallar la zanahoria.|Sumar los huevos en cuartos y condimentar."],
+["Hamburguesas caseras","almuerzo,cena",25,"500 g Carne picada|Picada;1 u Huevos;1 u Cebolla;2 u Pan","Mezclar la carne con el huevo, la cebolla rallada y sal.|Formar medallones y cocinarlos en plancha 4 minutos por lado.|Servir en el pan."],
+["Albóndigas con salsa","almuerzo,cena",50,"500 g Carne picada|Picada;1 u Huevos;50 g Pan rallado;400 g Tomate|Pure de tomate;1 u Cebolla","Mezclar carne, huevo, pan rallado y sal; formar bolitas.|Dorarlas y retirarlas.|Rehogar la cebolla, sumar el tomate y las albóndigas, cocinar 20 minutos tapado."],
+["Pescado al limón con papas","almuerzo,cena",30,"400 g Pescado|Merluza|Salmón|Filet;1 u Limón;400 g Papas|Papa","Hervir las papas en rodajas 10 minutos.|Ponerlas en fuente, el pescado encima, sal y jugo de limón.|Hornear a 200 °C unos 15 minutos."],
+["Tarta de jamón y queso","almuerzo,cena",50,"300 g Harina;100 g Manteca;150 g Jamón|Jamon cocido;150 g Queso;3 u Huevos;200 ml Leche","Unir harina, manteca, sal y un poco de agua fría hasta formar una masa; estirar y forrar un molde.|Rellenar con jamón y queso en cubos.|Cubrir con los huevos batidos con la leche y hornear 35 minutos a 180 °C."],
+["Pizza casera","almuerzo,cena",90,"400 g Harina;10 g Levadura;300 g Tomate|Pure de tomate|Tomate triturado;250 g Queso|Muzzarella|Mozzarella","Mezclar harina, levadura, sal y 250 ml de agua tibia; amasar 10 minutos.|Dejar levar 1 hora, estirar en asadera aceitada.|Cubrir con tomate y hornear 10 minutos fuerte.|Agregar el queso y hornear hasta que se derrita."],
+["Ñoquis de papa","almuerzo,cena",60,"700 g Papas|Papa;250 g Harina;1 u Huevos;300 g Tomate|Pure de tomate","Hervir las papas con cáscara, pelarlas y hacer puré.|Unir con el huevo y la harina hasta lograr una masa suave.|Formar cilindros, cortar los ñoquis y hervirlos hasta que suban.|Servir con salsa de tomate."],
+["Guiso de arroz","almuerzo,cena",45,"200 g Arroz;300 g Carne|Pollo|Chorizo;1 u Cebolla;1 u Morrón|Pimiento;200 g Tomate|Pure de tomate","Dorar la carne en cubos.|Sumar cebolla y morrón picados, luego el tomate.|Agregar el arroz y el doble de agua; cocinar 20 minutos."],
+["Polenta con queso","almuerzo,cena",20,"200 g Polenta;100 g Queso;30 g Manteca;400 ml Leche","Calentar la leche con 400 ml de agua y sal.|Echar la polenta en lluvia revolviendo y cocinar según el paquete.|Apagar, sumar manteca y queso y servir."],
+["Fideos con atún","almuerzo,cena",20,"250 g Fideos|Pasta|Spaghetti|Tallarines;1 u Atún|Atun en lata;300 g Tomate|Pure de tomate;1 u Ajo","Rehogar el ajo picado y sumar el tomate, cocinar 10 minutos.|Agregar el atún desmenuzado.|Mezclar con los fideos recién hervidos."],
+["Ensalada de arroz","almuerzo,cena",25,"150 g Arroz;1 u Atún|Atun en lata;2 u Tomate;2 u Huevos","Hervir el arroz y enfriarlo.|Hervir los huevos 10 minutos.|Mezclar arroz, atún, tomate en cubos y huevo picado; condimentar."],
+["Garbanzos salteados","almuerzo,cena",15,"300 g Garbanzos;1 u Cebolla;1 u Morrón|Pimiento","Rehogar cebolla y morrón en tiras.|Sumar los garbanzos cocidos, salar y saltear 5 minutos."],
+["Salteado de pollo y verduras","almuerzo,cena",25,"400 g Pollo|Pechuga;1 u Zanahoria;1 u Cebolla;1 u Morrón|Pimiento","Cortar el pollo y las verduras en tiras.|Saltear el pollo a fuego fuerte, retirar.|Saltear las verduras, volver a sumar el pollo y condimentar."],
+["Carne al horno con verduras","almuerzo,cena",75,"800 g Carne|Peceto|Vacío|Cerdo;2 u Papas|Papa;1 u Cebolla;1 u Zanahoria","Salar la carne y ponerla en fuente con las verduras en trozos y aceite.|Hornear a 180 °C una hora, dando vuelta a la mitad."],
+["Panqueques","merienda,postre,desayuno",20,"150 g Harina;2 u Huevos;300 ml Leche;20 g Manteca","Batir harina, huevos y leche hasta que no queden grumos.|Enmantecar una sartén y cocinar capas finas, vuelta y vuelta.|Rellenar con lo que haya: dulce, miel o queso."],
+["Bizcochuelo","merienda,postre",50,"3 u Huevos;150 g Azúcar;150 g Harina","Batir huevos y azúcar hasta que dupliquen su volumen.|Incorporar la harina tamizada con movimientos suaves.|Hornear en molde enmantecado 35 minutos a 180 °C."],
+["Flan casero","postre",60,"4 u Huevos;500 ml Leche;150 g Azúcar","Hacer caramelo con la mitad del azúcar y cubrir un molde.|Batir huevos, leche y el resto del azúcar; volcar en el molde.|Cocinar a baño María en horno a 160 °C 45 minutos y enfriar."],
+["Arroz con leche","postre,merienda",40,"100 g Arroz;700 ml Leche;100 g Azúcar","Hervir el arroz 5 minutos en agua y escurrir.|Cocinarlo en la leche a fuego bajo 25 minutos, revolviendo.|Sumar el azúcar al final y servir tibio o frío."],
+["Tostadas francesas","desayuno,merienda",15,"4 u Pan;2 u Huevos;150 ml Leche;20 g Manteca","Batir huevos y leche.|Mojar las rodajas de pan y dorarlas en manteca de ambos lados."],
+["Huevos revueltos con tostadas","desayuno",10,"4 u Huevos;2 u Pan;20 g Manteca","Batir los huevos con sal.|Cocinarlos en manteca a fuego bajo, revolviendo.|Servir sobre el pan tostado."],
+["Panqueques de banana","desayuno,merienda",15,"2 u Banana;2 u Huevos;40 g Avena|Harina","Pisar las bananas y mezclar con huevos y avena.|Cocinar porciones chicas en sartén aceitada, vuelta y vuelta."],
+["Tostadas con queso y miel","desayuno,merienda",5,"2 u Pan;60 g Queso;30 g Miel","Tostar el pan.|Cubrir con el queso, gratinar un minuto y terminar con un hilo de miel."],
+["Galletas de avena","merienda,postre",30,"150 g Avena;1 u Huevos;60 g Manteca;80 g Azúcar|Miel","Mezclar todo hasta formar una masa.|Armar bolitas, aplastarlas en placa enmantecada.|Hornear 15 minutos a 180 °C."]
+].map(([name,meals,min,ings,steps],n)=>({id:"b"+n,name,meals:meals.split(","),min,por:2,
+  ings:ings.split(";").map(s=>{const m=s.match(/^([\d.]+)\s+(kg|g|L|ml|u|paq)\s+(.+)$/);return {qty:+m[1],unit:m[2],name:m[3]}}),steps}));
+
+const alias=n=>n.split("|");
+const shown=n=>alias(n)[0];
+function findStock(name){const a=alias(name);return items.find(i=>i.qty>0&&!(days(i)<0)&&a.some(x=>same(i.name,x)))}
+
+/* improvisación: categorías por nombre */
+const CAT=[
+ ["prot",/carne|bife|nalga|peceto|vacio|picada|pollo|pechuga|muslo|pescado|merluza|salmon|filet|atun|cerdo|chorizo|salchicha|jamon|panceta|lenteja|garbanzo|poroto/],
+ ["carb",/arroz|fideo|pasta|spaghetti|tallarin|mostachol|polenta|cuscus|quinoa/],
+ ["papa",/papa|batata/],
+ ["veg",/cebolla|zanahoria|tomate|morron|pimiento|zapall|calabaza|berenjena|espinaca|acelga|brocoli|coliflor|choclo|arveja|champin|hongo|puerro|repollo|chaucha|lechuga/],
+ ["huevo",/huevo/],["queso",/queso|muzza|mozzarella|ricota/]];
+const catOf=i=>{const s=norm(i.name);const c=CAT.find(([,r])=>r.test(s));return c?c[0]:null};
+function portion(it,gPer,uPer,por){
+  let q=conv(gPer*por,"g",it.unit);
+  if(q===null)q=it.unit==="u"?Math.max(1,Math.ceil(uPer*por)):1;
+  q=Math.min(q,it.qty);
+  return {name:it.name,qty:Math.round(q*100)/100,unit:it.unit};
+}
+function improvise(pool,por){
+  const by={};pool.forEach(i=>{const c=catOf(i);if(c)(by[c]=by[c]||[]).push(i)});
+  const P=by.prot||[],C=by.carb||[],V=by.veg||[],H=by.huevo||[],Q=by.queso||[],Pa=by.papa||[];
+  const out=[],low=s=>s.toLowerCase();
+  if(P[0]&&V[0]){const v=V.slice(0,2);out.push({name:`Salteado de ${low(P[0].name)} con ${v.map(x=>low(x.name)).join(" y ")}`,min:25,
+    ings:[portion(P[0],150,1,por),...v.map(x=>portion(x,100,.5,por))],
+    steps:`Cortar ${low(P[0].name)} y las verduras en tiras o cubos parejos.|Dorar ${low(P[0].name)} en sartén bien caliente con aceite y sal; retirar.|Saltear ${v.map(x=>low(x.name)).join(" y ")} 5 minutos.|Volver a sumar ${low(P[0].name)}, mezclar 2 minutos y servir.`})}
+  if(C[0]&&(P[0]||V[0])){const x=P[0]||V[0],y=P[0]&&V[0]?V[0]:null;const base=low(C[0].name);
+    out.push({name:`${C[0].name} con ${low(x.name)}${y?" y "+low(y.name):""}`,min:25,
+    ings:[portion(C[0],80,1,por),portion(x,P[0]?120:100,.5,por),...(y?[portion(y,80,.5,por)]:[]),...(Q[0]?[portion(Q[0],30,.5,por)]:[])],
+    steps:`Hervir ${base} en agua con sal según el paquete.|Mientras, cocinar ${low(x.name)}${y?" con "+low(y.name):""} en sartén con aceite hasta que esté a punto.|Escurrir ${base}, mezclar con la sartén${Q[0]?` y terminar con ${low(Q[0].name)}`:""}.`})}
+  if(H[0]&&(V[0]||Pa[0]||Q[0])){const x=V[0]||Pa[0]||Q[0];
+    out.push({name:`Revuelto de huevos con ${low(x.name)}`,min:15,ings:[portion(H[0],0,2,por),portion(x,80,.5,por)],
+    steps:`Cortar ${low(x.name)} en trozos chicos y cocinarlo en sartén con aceite${x===Q[0]?" (si es queso, sumarlo al final)":""}.|Agregar los huevos batidos con sal.|Revolver a fuego bajo hasta que cuajen apenas y servir.`})}
+  if(P[0]&&Pa[0]){out.push({name:`${P[0].name} al horno con ${low(Pa[0].name)}`,min:50,ings:[portion(P[0],200,1,por),portion(Pa[0],200,1,por),...(V[0]?[portion(V[0],80,.5,por)]:[])],
+    steps:`Cortar ${low(Pa[0].name)}${V[0]?" y "+low(V[0].name):""} en trozos y ponerlos en una fuente con aceite y sal.|Acomodar ${low(P[0].name)} encima y salpimentar.|Hornear a 200 °C unos 40 minutos, dando vuelta a la mitad.`})}
+  if(V.length+Pa.length>=2){const v=[...Pa,...V].slice(0,3);out.push({name:`Sopa de ${v.map(x=>low(x.name)).join(", ").replace(/, ([^,]*)$/," y $1")}`,min:35,ings:v.map(x=>portion(x,120,.5,por)),
+    steps:`Cortar ${v.map(x=>low(x.name)).join(", ")} en cubos chicos.|Cubrir con agua, salar y hervir 25 minutos.|Servir así o licuar para una crema.`})}
+  if(P[0]){const p=P[0];out.push({name:`${p.name} a la plancha${V[0]?" con "+low(V[0].name):""}`,min:20,ings:[portion(p,180,1,por),...(V[0]?[portion(V[0],100,.5,por)]:[])],
+    steps:`Secar ${low(p.name)} y cortarlo en porciones.|Cocinar en plancha o sartén bien caliente con un hilo de aceite, 3 a 5 minutos por lado según el grosor.|${V[0]?`Saltear ${low(V[0].name)} en la misma sartén.|`:""}Salar al final y servir.`})}
+  return out.map((r,n)=>({id:"g"+n,gen:true,por,meals:["almuerzo","cena"],...r}));
+}
+
+function scale(r,por){const f=por/(r.por||2);return {...r,por,ings:r.ings.map(g=>({...g,qty:Math.round(g.qty*f*100)/100}))}}
+function chef(){
+  const meal=$("f-meal").value,time=+$("f-time").value||0,por=Math.max(1,parseInt($("f-por").value)||2),soon=$("f-exp").checked;
+  const pool=usable();
+  const expiring=pool.filter(i=>days(i)!==null&&days(i)<=3);
+  const fits=r=>(!meal||r.meals.includes(meal))&&(!time||r.min<=time);
+  const score=(r,c)=>{const used=c.res.filter(g=>g.it).map(g=>g.it);const ex=used.filter(i=>expiring.includes(i)).length;return -c.miss*100+(soon?ex*20:0)+used.length};
+  const book=BOOK.filter(fits).map(r=>scale(r,por)).map(r=>({r,c:check(r)})).map(x=>({...x,s:score(x.r,x.c)}));
+  let ready=book.filter(x=>x.c.miss===0);
+  if(soon&&expiring.length){const withEx=ready.filter(x=>x.c.res.some(g=>expiring.includes(g.it)));if(withEx.length)ready=withEx.concat(ready.filter(x=>!withEx.includes(x)))}
+  ready.sort((a,b)=>b.s-a.s);
+  let picks=ready.slice(0,3);
+  if(picks.length<3){
+    let gen=improvise(soon?[...expiring,...pool.filter(i=>!expiring.includes(i))]:pool,por).filter(fits).map(r=>({r,c:check(r)})).filter(x=>x.c.miss===0);
+    const sig=x=>x.c.res.filter(g=>g.it).map(g=>g.it.id).sort().join();
+    for(const g of gen){if(picks.length>=3)break;if(!picks.some(p=>sig(p)===sig(g)||p.r.name===g.r.name))picks.push(g)}
+  }
+  const taken=new Set(picks.map(x=>norm(x.r.name)));
+  const almost=book.filter(x=>x.c.miss===1&&!taken.has(norm(x.r.name))).sort((a,b)=>b.s-a.s).slice(0,2);
+  return {picks,almost};
+}
+let chefOut=[];
+function chefCard({r,c},almost){
+  const k=chefOut.push(r)-1;
+  return `<div class="rcp"><h3>${esc(r.name)}</h3>
+   <span class="st ${almost?"casi":"si"}">${almost?"Te falta 1 ingrediente":"✔ Tienes todo"}</span> <small style="color:var(--muted)">${r.por} porción${r.por>1?"es":""} · ${r.min} min${r.gen?" · invento del chef":""}</small>
+   <ul>${c.res.map(g=>`<li class="${g.ok?"":"f"}">${fmt(g.qty)} ${g.unit} ${esc(g.it?g.it.name:shown(g.name))}${g.ok?"":` <em>(${g.why})</em>`}${g.it&&days(g.it)!==null&&days(g.it)<=3?" ⏳":""}</li>`).join("")}</ul>
+   <details open><summary>Preparación</summary><pre>${esc(r.steps.split("|").map((s,n)=>`${n+1}. ${s}`).join("\n"))}</pre></details>
+   <div class="acts">${almost?`<button class="btn alt sm" data-cmiss="${k}">🧺 Faltante a compras</button>`:`<button class="btn sm" data-ccook="${k}">🍳 La cociné</button>`}<button class="btn alt sm" data-csave="${k}">📜 Guardar</button></div></div>`;
+}
+$("rbtn").onclick=()=>{
+  if(!usable().length){$("rmsg").textContent="El cofre está vacío. Añade ingredientes para recibir recetas.";$("chef").innerHTML="";return}
+  chefOut=[];const {picks,almost}=chef();
+  let h=picks.length?picks.map(x=>chefCard(x,false)).join(""):`<p class="empty-msg">Con lo que hay no me sale ninguna receta${$("f-meal").value||$("f-time").value?" con esos filtros":""}. Prueba quitando filtros o cargando algo más.</p>`;
+  if(almost.length)h+=`<h4 style="margin:14px 0 0;color:var(--muted);font-size:.85rem;text-align:center">Si compras una cosa más</h4>`+almost.map(x=>chefCard(x,true)).join("");
+  $("chef").innerHTML=h;$("rmsg").textContent="";
+  $("chef").scrollIntoView({behavior:"smooth",block:"start"});
+};
+$("chef").onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const r=chefOut[+(b.dataset.ccook??b.dataset.csave??b.dataset.cmiss)];if(!r)return;
+  const c=check(r);
+  if(b.dataset.csave!==undefined){
+    if(recipes.some(x=>x.name===r.name)){toast("Esa receta ya está en tus recetas.");return}
+    recipes.push({id:Date.now(),name:r.name,por:r.por,ings:c.res.map(g=>({name:g.it?g.it.name:shown(g.name),qty:g.qty,unit:g.unit})),steps:r.steps.split("|").map((s,n)=>`${n+1}. ${s}`).join("\n")});
+    save();renderRecipes();b.disabled=true;b.textContent="✔ Guardada";return;
+  }
+  if(b.dataset.cmiss!==undefined){
+    let n=0;c.res.filter(g=>!g.ok).forEach(g=>{const nm=g.it?g.it.name:shown(g.name);if(!extras.some(x=>same(x.name,nm))){extras.push({name:nm,note:"Para "+r.name});n++}});
+    save();renderBadges();toast(n?"Lo agregué a la lista de compras.":"Ya estaba en la lista de compras.");return;
+  }
+  if(!confirm(`¿Descontar del cofre los ingredientes de «${r.name}»?`))return;
+  const s=snap();
+  c.res.forEach(g=>{if(g.it){const n=g.need??conv(g.qty,g.unit,g.it.unit);if(n!==null)g.it.qty=Math.max(0,Math.round((g.it.qty-n)*1000)/1000)}});
+  save();renderRecipes();$("rbtn").click();toast(`¡Buen provecho! Descontado lo de «${r.name}».`,restore(s));
 };
 function el(t,txt,c){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e}
 $("use").onclick=()=>{
@@ -688,7 +829,7 @@ const TUT=[
  ["Vencimientos","Si algo vence en 3 días o menos, su casillero brilla dorado; si ya venció, rojo. Al abrir la app, un aviso te dice qué usar pronto."],
  ["Lista de compras","En «Compras» aparece solo lo que se acabó o quedó bajo el mínimo que pusiste en su ficha. Puedes sumar cosas a mano, compartir la lista por WhatsApp y, al volver del súper, cargar todo de una."],
  ["Recetas","En «Recetas» guardas tus recetas y la app te dice cuáles puedes hacer ya y a cuáles les falta un ingrediente. «La cociné» descuenta los ingredientes solos; «Faltantes a compras» los manda a la lista."],
- ["El Cocinero Real","Pide ideas a Claude eligiendo comida, tiempo y porciones. La app arma el mensaje con tu inventario y lo que vence. Si una receta te gusta, guárdala."],
+ ["El Cocinero Real","Toca «¿Qué cocino hoy?» y el Cocinero te propone recetas con lo que tienes, primero lo que vence. Funciona sin internet: tiene su propio recetario y también inventa platos con tus ingredientes. Puedes guardarlas o tocar «La cociné» para descontar todo."],
  ["Detalles finales","Casi todo se puede deshacer con el botón que aparece abajo. En «Más» exportas una copia de seguridad. La app funciona sin internet y tus datos quedan solo en este dispositivo. ¡Buen provecho!"]
 ];
 let tp=0;
